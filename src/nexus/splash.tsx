@@ -7,10 +7,10 @@ const Crown = () => LOGO_URL ? (
     <img className='nx-crown' src={LOGO_URL} height='64' alt='Prime Trader' style={{ borderRadius: 14, background: '#fff', padding: '6px 10px' }} />
 ) : (
     <svg className='nx-crown' viewBox='0 0 120 100' width='150' height='125' aria-hidden='true'>
-        <defs><linearGradient id='qg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stopColor='#b8a6ff' /><stop offset='0.55' stopColor='#7c5cff' /><stop offset='1' stopColor='#ffb454' /></linearGradient></defs>
+        <defs><linearGradient id='qg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stopColor='#ff9aa2' /><stop offset='0.55' stopColor='#e5252f' /><stop offset='1' stopColor='#ffb454' /></linearGradient></defs>
         <circle cx='60' cy='52' r='46' fill='url(#qg)' stroke='#ffffff' strokeOpacity='0.75' strokeWidth='2.4' />
-        <path d='M32 66 50 48l12 12 24-26' fill='none' stroke='#2a1366' strokeWidth='7' strokeLinecap='round' strokeLinejoin='round' />
-        <path d='M74 34h12v12' fill='none' stroke='#2a1366' strokeWidth='7' strokeLinecap='round' strokeLinejoin='round' />
+        <path d='M32 66 50 48l12 12 24-26' fill='none' stroke='#4a0d14' strokeWidth='7' strokeLinecap='round' strokeLinejoin='round' />
+        <path d='M74 34h12v12' fill='none' stroke='#4a0d14' strokeWidth='7' strokeLinecap='round' strokeLinejoin='round' />
         <circle cx='60' cy='78' r='5' fill='#fff' fillOpacity='0.9' />
     </svg>
 );

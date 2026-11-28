@@ -34,15 +34,15 @@ export const DEMO_LIMIT_EXEMPT = String(process.env.NEXT_PUBLIC_DEMO_LIMIT_EXEMP
 
 /** Theme colours (any CSS colour). */
 export const THEME = {
-    primary: env(process.env.NEXT_PUBLIC_THEME_PRIMARY, '#7c5cff'), // main brand colour: buttons, active tab, NEW badge. Leave '' to use colors.primary from brand.config.json
+    primary: env(process.env.NEXT_PUBLIC_THEME_PRIMARY, '#e5252f'), // main brand colour: buttons, active tab, NEW badge. Leave '' to use colors.primary from brand.config.json
     up: env(process.env.NEXT_PUBLIC_THEME_UP, '#4bb4b3'), // buy / rise / even buttons
     down: env(process.env.NEXT_PUBLIC_THEME_DOWN, '#ec3f3f'), // sell / fall / odd buttons
-    glowA: env(process.env.NEXT_PUBLIC_THEME_GLOW_A, '#b8a6ff'), // splash screen: glow colour 1 (title, particles)
+    glowA: env(process.env.NEXT_PUBLIC_THEME_GLOW_A, '#ff9aa2'), // splash screen: glow colour 1 (title, particles)
     glowB: env(process.env.NEXT_PUBLIC_THEME_GLOW_B, '#ffb454'), // splash screen: glow colour 2
-    lightning: env(process.env.NEXT_PUBLIC_THEME_LIGHTNING, '#ffe8c7'), // splash screen: lightning
-    splashFrom: '#2a1366', // splash screen background: centre
-    splashTo: '#050914', // splash screen background: edge
-    tab: env(process.env.NEXT_PUBLIC_THEME_TAB, '#7c5cff'), // page tabs (Free Bots, Manual Trader...): the oval colour. Active tab is solid, others are a soft tint of it
+    lightning: env(process.env.NEXT_PUBLIC_THEME_LIGHTNING, '#ffe1d6'), // splash screen: lightning
+    splashFrom: '#4a0d14', // splash screen background: centre
+    splashTo: '#0d0507', // splash screen background: edge
+    tab: env(process.env.NEXT_PUBLIC_THEME_TAB, '#e5252f'), // page tabs (Free Bots, Manual Trader...): the oval colour. Active tab is solid, others are a soft tint of it
     tabText: env(process.env.NEXT_PUBLIC_THEME_TAB_TEXT, '#ffffff'), // text on the active tab
 };
 

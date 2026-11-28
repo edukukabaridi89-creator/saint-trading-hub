@@ -5,7 +5,7 @@ import { Figure, lookFor } from './robot';
 export const PremiumBanner = ({ art, seed }: { art: 'scan' | 'rotate' | 'overunder' | 'evenodd' | 'quad'; seed: number }) => {
     const uid = `pm${seed}`;
     const gold = '#ffb454';
-    const violet = '#7c5cff';
+    const violet = '#e5252f';
     const label = { scan: 'SCAN', rotate: 'ROTATE', overunder: 'OVER ⇄ UNDER', evenodd: 'EVEN ⇄ ODD', quad: '4-WAY' }[art];
     const hexes = Array.from({ length: 28 }, (_, i) => ({ x: 20 + (i % 7) * 46 + (Math.floor(i / 7) % 2) * 23, y: 22 + Math.floor(i / 7) * 40 }));
     const side = (x: number) => {

@@ -5,8 +5,8 @@ import { BASIC_BOT_NAME, buildBasicXml } from '@/nexus/studio/basic';
 const TIERS = [
     { min: 75, name: 'ARCHANGEL', c1: '#ffb454', c2: '#f08a24' },
     { min: 55, name: 'SAINT', c1: '#a99cff', c2: '#9a85ff' },
-    { min: 38, name: 'DISCIPLE', c1: '#8fb8ff', c2: '#7c5cff' },
-    { min: 0, name: 'NOVICE', c1: '#7fd0ff', c2: '#7c5cff' },
+    { min: 38, name: 'DISCIPLE', c1: '#8fb8ff', c2: '#e5252f' },
+    { min: 0, name: 'NOVICE', c1: '#7fd0ff', c2: '#e5252f' },
 ];
 
 /**
