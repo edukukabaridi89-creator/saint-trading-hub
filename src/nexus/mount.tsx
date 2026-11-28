@@ -26,19 +26,31 @@ import './nexus.scss';
 
 /** Small, draggable spinning "AI" circle. Tap it to open the Auto Trader tab. */
 const AiOrb = observer(() => {
-    const [pos, setPos] = useState(() => (window.innerWidth > 1024 ? { x: 18, y: window.innerHeight - 160 } : { x: window.innerWidth - 56, y: window.innerHeight - 250 }));
+    const [pos, setPos] = useState(() =>
+        window.innerWidth > 1024
+            ? { x: 18, y: window.innerHeight - 160 }
+            : { x: window.innerWidth - 56, y: window.innerHeight - 250 }
+    );
     const drag = useRef<any>(null);
     return (
         <div
             className={`nx-ai ${nexus.autoOn ? 'is-on' : ''}`}
             style={{ left: pos.x, top: pos.y }}
             title='Auto Trader'
-            onPointerDown={e => ((drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y, sx: e.clientX, sy: e.clientY, moved: false }), e.currentTarget.setPointerCapture(e.pointerId))}
+            onPointerDown={e => {
+                drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y, sx: e.clientX, sy: e.clientY, moved: false };
+                e.currentTarget.setPointerCapture(e.pointerId);
+            }}
             onPointerMove={e => {
                 const d = drag.current;
                 if (!d) return;
                 if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 5) d.moved = true;
-                if (d.moved) setPos({ x: Math.min(innerWidth - 52, Math.max(0, e.clientX - d.dx)), y: Math.min(innerHeight - 52, Math.max(0, e.clientY - d.dy)) });
+                if (d.moved) {
+                    setPos({
+                        x: Math.min(window.innerWidth - 52, Math.max(0, e.clientX - d.dx)),
+                        y: Math.min(window.innerHeight - 52, Math.max(0, e.clientY - d.dy)),
+                    });
+                }
             }}
             onPointerUp={() => {
                 if (drag.current && !drag.current.moved) nexus.goTab(DBOT_TABS.AUTO_TRADER);
@@ -183,7 +195,7 @@ const RotMarketingPanelCard = () => {
         <div
             role='dialog'
             aria-modal='true'
-            aria-label='Marketing Balance & Win Rate'
+            aria-label='Real Account Balance & Win Rate'
             style={{
                 position: 'fixed',
                 inset: 0,
@@ -362,10 +374,9 @@ export const NexusMount = observer(() => {
             if (cur !== last) {
                 last = cur;
                 nexus.setSymbol(cur);
-            } // changed in the Bot Builder -> pages follow
-            else if (nexus.symbol !== last && ids.includes(nexus.symbol) && setBuilderSymbol(nexus.symbol)) {
+            } else if (nexus.symbol !== last && ids.includes(nexus.symbol) && setBuilderSymbol(nexus.symbol)) {
                 last = nexus.symbol;
-            } // changed on a page -> Bot Builder follows
+            }
         }, 500);
         return () => clearInterval(t);
     }, []);
