@@ -76,7 +76,7 @@ export const stopMatches = () => {
     });
 };
 
-/** Buys one Matches contract per picked digit, all in the same instant (at most one digit can win per tick). */
+/** Buys one Matches contract per picked digit, all in the same instant (a hedge: at most one of them can win). */
 export const placeRound = async () => {
     if (mp.busy || mp.picks.length < mp.count) return;
     const picks = mp.picks.slice(0, mp.count),
@@ -139,3 +139,4 @@ export const useMatchesEngine = () => {
         });
     }, []);
 };
+void nexus;
