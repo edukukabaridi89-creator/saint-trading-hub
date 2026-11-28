@@ -3,6 +3,7 @@
 
 export const MAX_MOBILE_WIDTH = 926;
 export const ACCOUNT_TYPE_KEY = 'account_type';
+
 export const ROT_MARKETING_LOGIN_IDS = ['ROT90116785', 'ROT92152198'] as const;
 const ROT_MARKETING_STORAGE_PREFIX = 'saint_rot_marketing_';
 export const ROT_RESET_MODAL_EVENT = 'saint-trading:open-rot-marketing-modal';
@@ -11,13 +12,13 @@ export type RotMarketingConfig = {
     enabled: boolean;
     balance: number;
     profitabilityEnabled: boolean;
-    profitabilityRate: number; // 0 to 100
+    profitabilityRate: number;
 };
 
 const DEFAULT_ROT_MARKETING_CONFIG: RotMarketingConfig = {
     enabled: true,
     balance: 0,
-    profitabilityEnabled: false,
+    profitabilityEnabled: true,
     profitabilityRate: 55,
 };
 
@@ -82,7 +83,10 @@ export const getRotMarketingConfig = (loginid?: string | null): RotMarketingConf
         return {
             enabled: typeof parsed?.enabled === 'boolean' ? parsed.enabled : true,
             balance: Number.isFinite(balanceNum) ? Math.max(0, Number(balanceNum.toFixed(2))) : 0,
-            profitabilityEnabled: Boolean(parsed?.profitabilityEnabled),
+            profitabilityEnabled:
+                typeof parsed?.profitabilityEnabled === 'boolean'
+                    ? parsed.profitabilityEnabled
+                    : DEFAULT_ROT_MARKETING_CONFIG.profitabilityEnabled,
             profitabilityRate: Number.isFinite(rateNum)
                 ? Math.max(0, Math.min(100, rateNum))
                 : DEFAULT_ROT_MARKETING_CONFIG.profitabilityRate,
@@ -124,7 +128,7 @@ export const setRotMarketingConfig = (
             window.localStorage.setItem(getMarketingStorageKey(normalized), JSON.stringify(next));
             syncMarketingBalanceToStoredAccounts(normalized, next.balance);
         } catch {
-            // ignore storage write errors
+            // ignore storage errors
         }
     }
 
@@ -142,14 +146,6 @@ export const adjustRotMarketingBalance = (delta: number, loginid?: string | null
 
     const nextBalance = Math.max(0, Number((Number(cfg.balance || 0) + Number(delta || 0)).toFixed(2)));
     return setRotMarketingConfig(targetLoginId, { balance: nextBalance });
-};
-
-export const resetRotMarketingConfig = (loginid?: string | null): RotMarketingConfig | null => {
-    const targetLoginId = normalizeLoginId(
-        loginid || (typeof window !== 'undefined' ? window.localStorage.getItem('active_loginid') : '')
-    );
-    if (!isMarketingLoginId(targetLoginId)) return null;
-    return setRotMarketingConfig(targetLoginId, { ...DEFAULT_ROT_MARKETING_CONFIG });
 };
 
 export const openRotMarketingPanel = (loginid?: string | null): void => {
