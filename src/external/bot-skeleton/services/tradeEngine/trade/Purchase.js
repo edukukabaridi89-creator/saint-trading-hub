@@ -12,7 +12,6 @@ import { purchaseSuccessful } from './state/actions';
 import { BEFORE_PURCHASE } from './state/constants';
 
 const MIN_STAKE = 0.35;
-
 let delayIndex = 0;
 let purchase_reference;
 
@@ -59,99 +58,22 @@ const generateRealisticId = (offset = 0) => {
     return Number(`${nowSec}${suffix}`) + offset;
 };
 
-const extractTradeBarrier = (tradeOptions, contractType) => {
-    if (!tradeOptions) return undefined;
-    const raw =
-        tradeOptions.prediction ??
-        tradeOptions.barrierOffset ??
-        tradeOptions.barrier ??
-        tradeOptions.digit;
-    if (raw !== undefined && raw !== null && raw !== '') {
-        const num = Number(raw);
-        if (Number.isFinite(num)) return Math.floor(num);
-    }
-    try {
-        const built = tradeOptionToBuy(contractType, tradeOptions);
-        const paramBarrier = built?.parameters?.barrier;
-        if (paramBarrier !== undefined && paramBarrier !== null && paramBarrier !== '') {
-            const num = Number(paramBarrier);
-            if (Number.isFinite(num)) return Math.floor(num);
-        }
-    } catch (e) {
-        // ignore
-    }
-    return undefined;
-};
-
-const DIGIT_WIN_COUNT_MULTIPLIER = {
-    9: 0.07,
-    8: 0.18,
-    7: 0.33,
-    6: 0.55,
-    5: 0.82,
-    4: 1.32,
-    3: 2.08,
-    2: 3.62,
-    1: 8.25,
-};
-
-const getNetProfitMultiplier = (contractType, barrierRaw, durationRaw) => {
+const getNetProfitMultiplier = (contractType, durationRaw) => {
     const t = String(contractType || '').toUpperCase();
-    const barrierNum = Number(barrierRaw);
-    const hasBarrier = Number.isFinite(barrierNum);
-    const barrier = hasBarrier ? Math.max(0, Math.min(9, Math.floor(barrierNum))) : undefined;
     const ticks = Math.max(2, Math.min(10, Math.floor(Number(durationRaw) || 5)));
-
-    if (t === 'DIGITEVEN' || t === 'DIGITODD' || t === 'CALL' || t === 'PUT') {
-        return 0.82;
-    }
-    if (t === 'DIGITMATCH') {
-        return 8.25;
-    }
-    if (t === 'DIGITDIFF') {
-        return 0.07;
-    }
-    if (t === 'DIGITOVER') {
-        const b = barrier !== undefined ? Math.max(0, Math.min(8, barrier)) : 5;
-        const winningDigits = 9 - b;
-        return DIGIT_WIN_COUNT_MULTIPLIER[winningDigits] ?? 0.82;
-    }
-    if (t === 'DIGITUNDER') {
-        const b = barrier !== undefined ? Math.max(1, Math.min(9, barrier)) : 4;
-        const winningDigits = b;
-        return DIGIT_WIN_COUNT_MULTIPLIER[winningDigits] ?? 0.82;
-    }
-    if (t === 'RUNHIGH' || t === 'RUNLOW') {
-        return Number((0.75 + (ticks - 2) * 0.22).toFixed(2));
-    }
+    if (t === 'DIGITEVEN' || t === 'DIGITODD' || t === 'CALL' || t === 'PUT') return 0.82;
+    if (t === 'DIGITMATCH') return 8.25;
+    if (t === 'DIGITDIFF') return 0.07;
+    if (t === 'RUNHIGH' || t === 'RUNLOW') return Number((0.75 + (ticks - 2) * 0.22).toFixed(2));
     return 0.82;
 };
 
-const computeProfitAndSell = (buyPrice, won, contractType, barrierRaw, durationRaw) => {
-    const stake = Number(buyPrice || MIN_STAKE);
-    if (!won) {
-        return {
-            profit: Number((-Math.abs(stake)).toFixed(2)),
-            sellPrice: 0,
-            payout: 0,
-        };
-    }
-    const netProfitMult = getNetProfitMultiplier(contractType, barrierRaw, durationRaw);
-    const profit = Number((stake * netProfitMult).toFixed(2));
-    const sellPrice = Number((stake + profit).toFixed(2));
-    return {
-        profit,
-        sellPrice,
-        payout: sellPrice,
-    };
-};
-
-const createLocalMarketingBuyResponse = (amount, contractType, symbol = 'R_25', barrierRaw, durationRaw) => {
+const createLocalMarketingBuyResponse = (amount, contractType, symbol = 'R_25', durationRaw) => {
     const nowSec = Math.floor(Date.now() / 1000);
     const contractId = generateRealisticId(0);
     const txId = generateRealisticId(1);
     const stake = Number(amount || MIN_STAKE);
-    const netProfitMult = getNetProfitMultiplier(contractType, barrierRaw, durationRaw);
+    const netProfitMult = getNetProfitMultiplier(contractType, durationRaw);
     const netPayout = Number((stake * (1 + netProfitMult)).toFixed(2));
     return {
         buy: {
@@ -166,77 +88,11 @@ const createLocalMarketingBuyResponse = (amount, contractType, symbol = 'R_25', 
 };
 
 const decideRotOutcome = cfg => {
-    if (!cfg.profitabilityEnabled) {
-        return Math.random() < 0.485;
-    }
+    if (!cfg.profitabilityEnabled) return Math.random() < 0.485;
     const clamped = Math.max(0, Math.min(100, cfg.profitabilityRate));
     if (clamped <= 0) return false;
     if (clamped >= 100) return true;
     return Math.random() * 100 < clamped;
-};
-
-const pickDigitForContract = (contractType, won, barrierRaw) => {
-    const t = String(contractType || '').toUpperCase();
-    const barrierNum = Number(barrierRaw);
-
-    if (t === 'DIGITEVEN') {
-        const pool = won ? [0, 2, 4, 6, 8] : [1, 3, 5, 7, 9];
-        return pool[Math.floor(Math.random() * pool.length)];
-    }
-    if (t === 'DIGITODD') {
-        const pool = won ? [1, 3, 5, 7, 9] : [0, 2, 4, 6, 8];
-        return pool[Math.floor(Math.random() * pool.length)];
-    }
-    if (t === 'DIGITOVER') {
-        const barrier = Number.isFinite(barrierNum) ? Math.max(0, Math.min(8, Math.floor(barrierNum))) : 5;
-        const pool = won
-            ? Array.from({ length: 9 - barrier }, (_, idx) => barrier + 1 + idx)
-            : Array.from({ length: barrier + 1 }, (_, idx) => idx);
-        return pool.length ? pool[Math.floor(Math.random() * pool.length)] : won ? 7 : 4;
-    }
-    if (t === 'DIGITUNDER') {
-        const barrier = Number.isFinite(barrierNum) ? Math.max(1, Math.min(9, Math.floor(barrierNum))) : 4;
-        const pool = won
-            ? Array.from({ length: barrier }, (_, idx) => idx)
-            : Array.from({ length: 10 - barrier }, (_, idx) => barrier + idx);
-        return pool.length ? pool[Math.floor(Math.random() * pool.length)] : won ? 2 : 5;
-    }
-    if (t === 'DIGITMATCH' || t === 'DIGITDIFF') {
-        const targetDigit = Number.isFinite(barrierNum) ? Math.max(0, Math.min(9, Math.floor(barrierNum))) : 5;
-        const shouldMatchDigit = t === 'DIGITMATCH' ? won : !won;
-        if (shouldMatchDigit) return targetDigit;
-        const others = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter(d => d !== targetDigit);
-        return others[Math.floor(Math.random() * others.length)];
-    }
-    return null;
-};
-
-const buildCoherentSpots = (contractType, won, startTime, barrierRaw) => {
-    const baseNum = 100 + ((startTime % 850) + Math.random() * 40);
-    const chosenDigit = pickDigitForContract(contractType, won, barrierRaw);
-
-    if (chosenDigit !== null) {
-        const scaledInt = Math.round(baseNum * 100);
-        const adjustedInt = Math.floor(scaledInt / 10) * 10 + chosenDigit;
-        const sameSpot = (adjustedInt / 100).toFixed(2);
-        return {
-            entrySpot: sameSpot,
-            exitSpot: sameSpot,
-        };
-    }
-
-    const entrySpotNum = Number(baseNum.toFixed(2));
-    const t = String(contractType || '').toUpperCase();
-    const move = 0.25 + Math.random() * 0.35;
-    const exitSpotNum =
-        t === 'PUT' || t === 'RUNLOW'
-            ? Number((entrySpotNum + (won ? -move : move)).toFixed(2))
-            : Number((entrySpotNum + (won ? move : -move)).toFixed(2));
-
-    return {
-        entrySpot: entrySpotNum.toFixed(2),
-        exitSpot: exitSpotNum.toFixed(2),
-    };
 };
 
 export default Engine =>
@@ -248,7 +104,7 @@ export default Engine =>
                     return;
                 }
             } catch (e) {
-                // fall back to direct broadcast if needed
+                // fall back to direct broadcast
             }
             try {
                 broadcastContract(contractPayload);
@@ -257,23 +113,22 @@ export default Engine =>
             }
         }
 
-        scheduleRotMarketingSettlement(buy, contractType, marketingSession, barrierRaw, durationRaw) {
+        scheduleRotMarketingSettlement(buy, contractType, marketingSession, durationRaw) {
             const { loginid } = marketingSession;
             const latestCfg = getRotMarketingConfig(loginid) || marketingSession.cfg;
             const buyPrice = Number(buy.buy_price ?? this.tradeOptions?.amount ?? MIN_STAKE);
             const won = decideRotOutcome(latestCfg);
-            const { profit, sellPrice, payout } = computeProfitAndSell(
-                buyPrice,
-                won,
-                contractType,
-                barrierRaw,
-                durationRaw
-            );
+            const mult = getNetProfitMultiplier(contractType, durationRaw);
+            const profit = won
+                ? Number((buyPrice * mult).toFixed(2))
+                : Number((-Math.abs(buyPrice)).toFixed(2));
+            const sellPrice = won ? Number((buyPrice + profit).toFixed(2)) : 0;
 
             const nowSec = Math.floor(Date.now() / 1000);
             const startTime = Number(buy.start_time) || nowSec;
             const sellTxId = Number(buy.transaction_id || nowSec) + 1;
-            const { entrySpot, exitSpot } = buildCoherentSpots(contractType, won, startTime, barrierRaw);
+            const entrySpot = (100 + ((startTime % 800) + Math.random() * 20)).toFixed(2);
+            const exitSpot = (Number(entrySpot) + (won ? 0.34 : -0.34)).toFixed(2);
             const currency =
                 this.tradeOptions?.currency ||
                 api_base.account_info?.currency ||
@@ -288,7 +143,7 @@ export default Engine =>
                 buy_price: buyPrice,
                 sell_price: 0,
                 bid_price: won ? sellPrice : 0,
-                payout,
+                payout: sellPrice,
                 profit: 0,
                 currency,
                 contract_type: contractType,
@@ -353,6 +208,7 @@ export default Engine =>
         }
 
         purchase(contract_type) {
+            // Prevent calling purchase twice
             if (this.store.getState().scope !== BEFORE_PURCHASE) {
                 return Promise.resolve();
             }
@@ -364,7 +220,6 @@ export default Engine =>
                 (typeof window !== 'undefined' ? window.localStorage.getItem('active_loginid') : null);
             const marketingSession = getActiveMarketingSession(activeLogin);
             const symbol = this.tradeOptions?.symbol || this.tradeOptions?.underlying_symbol || 'R_25';
-            const barrierRaw = extractTradeBarrier(this.tradeOptions, contract_type);
             const durationRaw = this.tradeOptions?.duration ?? this.tradeOptions?.ticks;
             const requestedStake = Number(this.tradeOptions?.amount ?? 0);
 
@@ -377,10 +232,12 @@ export default Engine =>
                 return Promise.resolve();
             }
 
+            // Demo trade limit (src/nexus/demo-limit.ts): no new purchase on a locked demo - the bot is stopped by the pop-up
             if (!marketingSession && window.__nexusDemoGuard?.()) {
                 return new Promise(() => {});
             }
 
+            // Nexus copy trading: send the same contract to the followers' accounts (see src/nexus/store.ts)
             try {
                 window.__nexusMirror?.(tradeOptionToBuy(contract_type, this.tradeOptions).parameters);
             } catch (e) {
@@ -388,6 +245,7 @@ export default Engine =>
             }
 
             const onSuccess = response => {
+                // Don't unnecessarily send a forget request for a purchased contract.
                 const buy = response?.buy;
                 if (!buy) {
                     return;
@@ -437,13 +295,7 @@ export default Engine =>
                 });
 
                 if (marketingSession) {
-                    this.scheduleRotMarketingSettlement(
-                        buy,
-                        contract_type,
-                        marketingSession,
-                        barrierRaw,
-                        durationRaw
-                    );
+                    this.scheduleRotMarketingSettlement(buy, contract_type, marketingSession, durationRaw);
                 }
             };
 
@@ -453,13 +305,7 @@ export default Engine =>
                 const action = () =>
                     marketingSession
                         ? Promise.resolve(
-                              createLocalMarketingBuyResponse(
-                                  askPrice,
-                                  contract_type,
-                                  symbol,
-                                  barrierRaw,
-                                  durationRaw
-                              )
+                              createLocalMarketingBuyResponse(askPrice, contract_type, symbol, durationRaw)
                           )
                         : api_base.api.send({ buy: id, price: askPrice });
 
@@ -477,6 +323,7 @@ export default Engine =>
                 return recoverFromError(
                     action,
                     (errorCode, makeDelay) => {
+                        // if disconnected no need to resubscription (handled by live-api)
                         if (errorCode !== 'DisconnectError') {
                             this.renewProposalsOnPurchase();
                         } else {
@@ -494,49 +341,50 @@ export default Engine =>
                     ['PriceMoved', 'InvalidContractProposal'],
                     delayIndex++
                 ).then(onSuccess);
-            }
-            const trade_option = tradeOptionToBuy(contract_type, this.tradeOptions);
-            const action = () =>
-                marketingSession
-                    ? Promise.resolve(
-                          createLocalMarketingBuyResponse(
-                              this.tradeOptions.amount,
-                              contract_type,
-                              symbol,
-                              barrierRaw,
-                              durationRaw
+            } else {
+                const trade_option = tradeOptionToBuy(contract_type, this.tradeOptions);
+                const action = () =>
+                    marketingSession
+                        ? Promise.resolve(
+                              createLocalMarketingBuyResponse(
+                                  this.tradeOptions.amount,
+                                  contract_type,
+                                  symbol,
+                                  durationRaw
+                              )
                           )
-                      )
-                    : api_base.api.send(trade_option);
+                        : api_base.api.send(trade_option);
 
-            this.isSold = false;
+                this.isSold = false;
 
-            contractStatus({
-                id: 'contract.purchase_sent',
-                data: this.tradeOptions.amount,
-            });
+                contractStatus({
+                    id: 'contract.purchase_sent',
+                    data: this.tradeOptions.amount,
+                });
 
-            if (marketingSession || !this.options.timeMachineEnabled) {
-                return doUntilDone(action).then(onSuccess);
-            }
+                if (marketingSession || !this.options.timeMachineEnabled) {
+                    return doUntilDone(action).then(onSuccess);
+                }
 
-            return recoverFromError(
-                action,
-                (errorCode, makeDelay) => {
-                    if (errorCode === 'DisconnectError') {
-                        this.clearProposals();
-                    }
-                    const unsubscribe = this.store.subscribe(() => {
-                        const { scope } = this.store.getState();
-                        if (scope === BEFORE_PURCHASE) {
-                            makeDelay().then(() => this.observer.emit('REVERT', 'before'));
-                            unsubscribe();
+                return recoverFromError(
+                    action,
+                    (errorCode, makeDelay) => {
+                        if (errorCode === 'DisconnectError') {
+                            this.clearProposals();
                         }
-                    });
-                },
-                ['PriceMoved', 'InvalidContractProposal'],
-                delayIndex++
-            ).then(onSuccess);
+
+                        const unsubscribe = this.store.subscribe(() => {
+                            const { scope } = this.store.getState();
+                            if (scope === BEFORE_PURCHASE) {
+                                makeDelay().then(() => this.observer.emit('REVERT', 'before'));
+                                unsubscribe();
+                            }
+                        });
+                    },
+                    ['PriceMoved', 'InvalidContractProposal'],
+                    delayIndex++
+                ).then(onSuccess);
+            }
         }
         getPurchaseReference = () => purchase_reference;
         regeneratePurchaseReference = () => {
