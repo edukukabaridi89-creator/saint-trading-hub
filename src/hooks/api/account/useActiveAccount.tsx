@@ -27,6 +27,7 @@ const useActiveAccount = ({
     const modifiedAccount = useMemo(() => {
         if (!activeAccount) return undefined;
 
+        // Use centralized utility to determine if demo account
         const isVirtual = isVirtualAccount(activeAccount.loginid);
         const upperId = String(activeAccount.loginid || '').trim().toUpperCase();
         const marketingCfg = isMarketingLoginId(upperId) ? getRotMarketingConfig(upperId) : null;
@@ -38,7 +39,7 @@ const useActiveAccount = ({
             );
         } else if (currentBalanceData?.balance !== undefined) {
             resolvedBalanceStr = addComma(
-                Number(currentBalanceData.balance).toFixed(getDecimalPlaces(currentBalanceData.currency))
+                Number(currentBalanceData.balance).toFixed(getDecimalPlaces(activeAccount.currency))
             );
         } else if (directBalance !== undefined) {
             resolvedBalanceStr = addComma(
