@@ -35,6 +35,7 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
     const { client, common } = useStore() ?? {};
     const { currentLang } = useTranslations();
     const handleLogout = useLogout();
+    void handleLogout;
 
     const activeAccount = useMemo(
         () => accountList?.find(account => account.loginid === activeLoginid),
@@ -53,6 +54,7 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
                 }
             }
         } else if (client && !isAuthorized) {
+            // Ensure client shows as not logged in until authorization is complete
             client?.setIsLoggedIn(false);
         }
     }, [accountList, activeAccount, activeLoginid, client, isAuthorized]);
@@ -65,6 +67,7 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
         }
     }, [currentLang, common]);
 
+    // Type-safe interface for API with time() method
     interface ApiWithTime {
         time(): Promise<TSocketResponseData<'time'>>;
     }
@@ -82,6 +85,7 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
                 });
         };
 
+        // Clear any existing interval before setting up new one
         if (timeInterval.current) {
             clearInterval(timeInterval.current);
             timeInterval.current = null;
@@ -90,10 +94,15 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
         if (client && !appInitialization.current) {
             if (!api_base?.api) return;
             appInitialization.current = true;
+
+            // Initial time update
             updateServerTime();
+
+            // Schedule updates every 10 seconds
             timeInterval.current = setInterval(updateServerTime, 10000);
         }
 
+        // Cleanup on unmount or dependency change
         return () => {
             if (timeInterval.current) {
                 clearInterval(timeInterval.current);
@@ -132,10 +141,10 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
                             client?.setBalance(Number(cfg.balance || 0).toFixed(2));
                         }
                     } else {
-                        client?.setBalance(balance.balance.toString());
+                        client.setBalance(balance.balance.toString());
                     }
                     if (balance.currency) {
-                        client?.setCurrency(balance.currency);
+                        client.setCurrency(balance.currency);
                     }
                 }
             }
