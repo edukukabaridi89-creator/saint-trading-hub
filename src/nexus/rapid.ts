@@ -10,7 +10,7 @@ import { hub } from './ticks-hub';
 /**
  * Rapid Matches. Watches one market tick by tick. When a digit lands and its share RISES, and then the cursor moves
  * on while that digit keeps its risen share, the engine fires `runs` Matches contracts on that digit, one on each of the next
- * ticks, all with the same stake.
+ * ticks, all with the same stake. Nothing waits for a result before the next buy, so no tick is skipped.
  */
 export const sx = observable({
     symbol: 'R_100',
@@ -20,7 +20,7 @@ export const sx = observable({
     stake: 1,
     ticks: 1,
     stopOnHit: true,
-    trick: false, // the extra "Sainted Trick" check
+    trick: false, // the extra "Sainted Trick" check (never explained in the app)
     tp: 0,
     sl: 0,
     running: false,
