@@ -12,7 +12,7 @@ import {
     setRotMarketingConfig,
 } from '@/utils/account-helpers';
 import { useAutoEngine } from './auto-engine';
-import useAlphaEngine from './alpha-strike';
+import { useAlphaEngine } from './alpha-strike';
 import { useEORapidEngine } from './eo-rapid';
 import { useRapidEngine } from './rapid';
 import { useMatchesEngine } from './matches-pro';
