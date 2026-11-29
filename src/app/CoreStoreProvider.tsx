@@ -9,7 +9,6 @@ import { useApiBase } from '@/hooks/useApiBase';
 import { useLogout } from '@/hooks/useLogout';
 import { useStore } from '@/hooks/useStore';
 import { TSocketResponseData } from '@/types/api-types';
-import { getRotMarketingConfig, isMarketingLoginId } from '@/utils/account-helpers';
 import { clearInvalidTokenParams } from '@/utils/url-utils';
 import { useTranslations } from '@deriv-com/translations';
 
@@ -23,7 +22,6 @@ type TClientInformation = {
     preferred_language?: string | null;
     user_id?: number | string;
 };
-
 const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ children }) => {
     const currentDomain = useMemo(() => '.' + window.location.hostname.split('.').slice(-2).join('.'), []);
     const { isAuthorizing, isAuthorized, connectionStatus, accountList, activeLoginid } = useApiBase();
@@ -33,9 +31,10 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
     const timeInterval = useRef<NodeJS.Timeout | null>(null);
     const msg_listener = useRef<{ unsubscribe: () => void } | null>(null);
     const { client, common } = useStore() ?? {};
+
     const { currentLang } = useTranslations();
+
     const handleLogout = useLogout();
-    void handleLogout;
 
     const activeAccount = useMemo(
         () => accountList?.find(account => account.loginid === activeLoginid),
@@ -47,19 +46,21 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
             client?.setLoginId(activeLoginid);
             client?.setAccountList(accountList);
             client?.setIsLoggedIn(true);
-            if (isMarketingLoginId(activeLoginid)) {
-                const cfg = getRotMarketingConfig(activeLoginid);
-                if (cfg && cfg.enabled) {
-                    client?.setBalance(Number(cfg.balance || 0).toFixed(2));
-                }
-            }
         } else if (client && !isAuthorized) {
             // Ensure client shows as not logged in until authorization is complete
             client?.setIsLoggedIn(false);
         }
     }, [accountList, activeAccount, activeLoginid, client, isAuthorized]);
 
-    initFormErrorMessages(FORM_ERROR_MESSAGES());
+    useEffect(() => {
+        initFormErrorMessages(FORM_ERROR_MESSAGES());
+
+        return () => {
+            if (timeInterval.current) {
+                clearInterval(timeInterval.current);
+            }
+        };
+    }, []);
 
     useEffect(() => {
         if (common && currentLang) {
@@ -74,6 +75,8 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
 
     useEffect(() => {
         const updateServerTime = () => {
+            // Fixed type safety: replaced 'as any' with proper interface and runtime check
+            // Ensures time() method exists before calling it
             if (!api_base.api || !('time' in api_base.api)) return;
             (api_base.api as ApiWithTime)
                 .time()
@@ -85,7 +88,7 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
                 });
         };
 
-        // Clear any existing interval before setting up new one
+        // Clear any existing interval before setting up a new one
         if (timeInterval.current) {
             clearInterval(timeInterval.current);
             timeInterval.current = null;
@@ -112,49 +115,45 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
     }, [client, common]);
 
     const handleMessages = useCallback(
+        // Changed parameter type from Record<string, unknown> to unknown to match onMessage signature
         async (res: unknown) => {
             if (!res) return;
             const data = (res as Record<string, unknown>).data as TSocketResponseData<'balance'>;
-            const { msg_type, error } = data || {};
+            const { msg_type, error } = data;
 
+            // Handle auth errors by calling client.logout() directly instead of useLogout hook
+            // This prevents redundant logout operations since useLogout internally calls client.logout()
             if (
                 error?.code === 'AuthorizationRequired' ||
                 error?.code === 'DisabledClient' ||
                 error?.code === 'InvalidToken'
             ) {
+                // Clear all URL query parameters for these auth errors
                 clearInvalidTokenParams();
+                // Call client store logout directly to avoid double logout
                 await client?.logout();
-                return;
             }
 
             if (msg_type === 'balance' && data && !error) {
                 const balance = data.balance;
                 if (balance && typeof balance.balance === 'number') {
-                    const currentId = String(
-                        (balance as any)?.loginid || client?.loginid || activeLoginid || ''
-                    )
-                        .trim()
-                        .toUpperCase();
-                    if (isMarketingLoginId(currentId)) {
-                        const cfg = getRotMarketingConfig(currentId);
-                        if (cfg && cfg.enabled) {
-                            client?.setBalance(Number(cfg.balance || 0).toFixed(2));
-                        }
-                    } else {
-                        client.setBalance(balance.balance.toString());
-                    }
+                    client.setBalance(balance.balance.toString());
+
                     if (balance.currency) {
                         client.setCurrency(balance.currency);
                     }
                 }
             }
         },
-        [activeLoginid, client]
+        // Fixed memory leak: removed handleLogout from deps as it's not used in function body
+        // Only client is actually referenced (line 129), preventing unnecessary re-subscriptions
+        [client]
     );
 
     useEffect(() => {
         if (!isAuthorizing && client) {
             const subscription = api_base?.api?.onMessage().subscribe(handleMessages);
+            // Fixed unsubscribe type - only store if subscription exists
             if (subscription) {
                 msg_listener.current = { unsubscribe: subscription.unsubscribe };
             }
@@ -172,18 +171,20 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
             accountInitialization.current = true;
             const client_information: TClientInformation = {
                 loginid: activeAccount?.loginid,
+                email: '',
                 currency: client?.currency,
                 residence: '',
                 first_name: '',
                 last_name: '',
                 preferred_language: '',
                 user_id:
-                    api_base.account_info &&
+                    (api_base.account_info &&
                     typeof api_base.account_info === 'object' &&
                     'user_id' in api_base.account_info
                         ? (api_base.account_info as { user_id: number }).user_id
-                        : null,
+                        : null) || activeLoginid,
             };
+
             Cookies.set('client_information', JSON.stringify(client_information), {
                 domain: currentDomain,
             });

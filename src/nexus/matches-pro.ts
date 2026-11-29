@@ -9,7 +9,7 @@ import { hub } from './ticks-hub';
 
 export const mp = observable({
     symbol: 'R_100',
-    auto: true, // true: the system takes the trades, false: the user presses TRADE NOW
+    auto: true, // true: the system takes the trades; false: the user presses TRADE NOW
     running: false,
     count: 3, // how many digits are covered at once
     stake: 1, // stake per digit
@@ -35,13 +35,8 @@ export const mp = observable({
 export const pickDigits = (digits: number[], n: number, count: number) => {
     const len = digits.length;
     if (len < n * 2) return { picks: [] as number[], scores: {} as Record<number, number> };
-    const now = Array(10).fill(0),
-        prev = Array(10).fill(0),
-        recent = Array(10).fill(-1);
-    for (let i = len - n; i < len; i++) {
-        now[digits[i]]++;
-        recent[digits[i]] = i;
-    }
+    const now = Array(10).fill(0), prev = Array(10).fill(0), recent = Array(10).fill(-1);
+    for (let i = len - n; i < len; i++) { now[digits[i]]++; recent[digits[i]] = i; }
     for (let i = len - 2 * n; i < len - n; i++) prev[digits[i]]++;
     const rise = (d: number) => now[d] - prev[d];
     const ranked = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter(d => rise(d) > 0).sort((a, b) => rise(b) - rise(a) || recent[b] - recent[a]);
@@ -51,7 +46,7 @@ export const pickDigits = (digits: number[], n: number, count: number) => {
 };
 
 /** Digits that rose on the latest `n` ticks (the digit landed and its share of the last 1,000 ticks went up), newest first. */
-export const pickRisers = (symbol: string, n: number, count: number) => {
+const pickRisers = (symbol: string, n: number, count: number) => {
     const list = recentRisers(symbol, n);
     const scores: Record<number, number> = {};
     list.forEach((d, i) => (scores[d] = list.length - i));
@@ -61,42 +56,19 @@ export const pickRisers = (symbol: string, n: number, count: number) => {
 export const refreshPicks = () => {
     if (!hub.feed(mp.symbol)) return;
     const r = pickRisers(mp.symbol, mp.n, mp.count);
-    runInAction(() => {
-        mp.picks = r.picks;
-        mp.scores = r.scores;
-    });
+    runInAction(() => { mp.picks = r.picks; mp.scores = r.scores; });
 };
 
-export const roundStake = () =>
-    Math.round(mp.stake * (mp.mg.on ? mp.mg.mult ** Math.min(mp.losses, mp.mg.max) : 1) * 100) / 100;
+export const roundStake = () => Math.round(mp.stake * (mp.mg.on ? mp.mg.mult ** Math.min(mp.losses, mp.mg.max) : 1) * 100) / 100;
 
-export const stopMatches = () => {
-    runInAction(() => {
-        mp.running = false;
-    });
-};
+export const stopMatches = () => runInAction(() => (mp.running = false));
 
 /** Buys one Matches contract per picked digit, all in the same instant (a hedge: at most one of them can win). */
 export const placeRound = async () => {
     if (mp.busy || mp.picks.length < mp.count) return;
-    const picks = mp.picks.slice(0, mp.count),
-        symbol = mp.symbol;
-    runInAction(() => {
-        mp.busy = true;
-    });
-
-    const res = await Promise.all(
-        picks.map(d =>
-            dispatch({
-                symbol,
-                contract_type: 'DIGITMATCH',
-                stake: roundStake(),
-                barrier: d,
-                duration: mp.ticks,
-                source: 'matches',
-            })
-        )
-    );
+    const picks = mp.picks.slice(0, mp.count), symbol = mp.symbol;
+    runInAction(() => (mp.busy = true));
+    const res = await Promise.all(picks.map(d => dispatch({ symbol, contract_type: 'DIGITMATCH', stake: roundStake(), barrier: d, duration: mp.ticks, source: 'matches' })));
     runInAction(() => {
         const err = res.find(r => r.error);
         const ok = res.filter(r => !r.error);
@@ -106,18 +78,14 @@ export const placeRound = async () => {
         } else {
             const profit = ok.reduce((a, r) => a + (r.profit ?? 0), 0);
             mp.rounds++;
-            if (ok.some(r => r.won)) {
-                mp.wins++;
-                mp.losses = 0;
-            } else {
-                mp.losses = mp.mg.on && mp.losses >= mp.mg.max ? 0 : mp.losses + 1;
-            }
+            if (ok.some(r => r.won)) (mp.wins++, (mp.losses = 0));
+            else mp.losses = mp.mg.on && mp.losses >= mp.mg.max ? 0 : mp.losses + 1;
             mp.pnl = Math.round((mp.pnl + profit) * 100) / 100;
-            mp.last = `${picks.join(', ')}: ${profit >= 0 ? 'Won' : 'Lost'} $${Math.abs(profit).toFixed(2)}${err ? ' (one trade was rejected)' : ''}`;
+            mp.last = `${picks.join(' · ')}: ${profit >= 0 ? 'Won' : 'Lost'} ${Math.abs(profit).toFixed(2)}${err ? ' (one trade was rejected)' : ''}`;
             if ((mp.tp > 0 && mp.pnl >= mp.tp) || (mp.sl > 0 && mp.pnl <= -mp.sl)) {
                 mp.running = false;
-                if (mp.pnl >= mp.tp) celebrateTP(mp.pnl);
-                else mp.last += ' — stop loss reached, stopped.';
+                if (mp.pnl >= 0) mp.last = celebrateTP(mp.pnl);
+                else mp.last += ' · stop loss reached, stopped.';
             }
         }
         mp.busy = false;
@@ -125,11 +93,12 @@ export const placeRound = async () => {
 };
 
 /** Mounted once at app level: re-checks the digits on every tick of the chosen market, and trades when Automatic is on. */
-export const useMatchesEngine = () => {
+export const useMatchesEngine = () =>
     useEffect(() => {
-        hub.watch(mp.symbol);
+        hub.watch([mp.symbol]);
         return hub.onTick(sym => {
-            if (!hub.feed(sym) || sym !== mp.symbol) return;
+            if (sym !== mp.symbol) return;
+            if (!hub.feed(sym)) return;
             const r = pickRisers(sym, mp.n, mp.count);
             runInAction(() => {
                 mp.picks = r.picks;
@@ -138,5 +107,3 @@ export const useMatchesEngine = () => {
             if (mp.running && mp.auto && !mp.busy && r.picks.length >= mp.count) placeRound();
         });
     }, []);
-};
-void nexus;

@@ -1,12 +1,7 @@
 // @ts-nocheck — vendored bot code with known upstream type gaps; see AGENTS.md
 import { action, computed, makeObservable, observable } from 'mobx';
 /* [AI] - Analytics removed - utility functions moved to @/utils/account-helpers */
-import {
-    getAccountId,
-    getRotMarketingConfig,
-    isMarketingLoginId,
-    syncMarketingBalanceToStoredAccounts,
-} from '@/utils/account-helpers';
+import { getAccountId } from '@/utils/account-helpers';
 /* [/AI] */
 import { isEmptyObject } from '@/components/shared';
 import { isMultipliersOnly, isOptionsBlocked } from '@/components/shared/common/utility';
@@ -43,41 +38,8 @@ export default class ClientStore {
     private is_regenerating = false;
     private instance_id: string = '';
 
-    private applyMarketingBalanceIfApplicable(targetLoginId?: string, rawBalance?: string | number) {
-        const id = String(targetLoginId || this.loginid || '').trim().toUpperCase();
-        if (id && isMarketingLoginId(id)) {
-            const cfg = getRotMarketingConfig(id);
-            if (cfg && cfg.enabled) {
-                const fixedNum = Number(Number(cfg.balance || 0).toFixed(2));
-                syncMarketingBalanceToStoredAccounts(id, fixedNum);
-
-                if (this.accounts && typeof this.accounts === 'object') {
-                    Object.keys(this.accounts).forEach(key => {
-                        if (key.toUpperCase() === id && this.accounts[key]) {
-                            this.accounts[key] = { ...this.accounts[key], balance: fixedNum };
-                        }
-                    });
-                }
-                if (Array.isArray(this.account_list)) {
-                    this.account_list = this.account_list.map(acc =>
-                        String(acc?.loginid || '').trim().toUpperCase() === id
-                            ? { ...acc, balance: fixedNum }
-                            : acc
-                    );
-                }
-                if (String(this.loginid || '').trim().toUpperCase() === id) {
-                    this.balance = fixedNum.toFixed(2);
-                }
-                return true;
-            }
-        }
-        if (rawBalance !== undefined) {
-            this.balance = String(rawBalance);
-        }
-        return false;
-    }
-
     // TODO: fix with self exclusion
+
     onAuthorizeEvent = (data: {
         account_list?: TAuthData['account_list'];
         current_account?: { loginid: string; currency: string; is_virtual: number; balance?: number };
@@ -95,10 +57,6 @@ export default class ClientStore {
 
             // Store the login ID used for WebSocket connection
             this.setWebSocketLoginId(data.current_account.loginid);
-
-            if (this.applyMarketingBalanceIfApplicable(data.current_account.loginid, data.current_account.balance)) {
-                return;
-            }
 
             if (typeof data.current_account.balance === 'number') {
                 this.setBalance(data.current_account.balance.toString());
@@ -119,10 +77,10 @@ export default class ClientStore {
             globalObserver.setState({ 'client.store': null, 'client.store.id': null });
         }
 
+        // Register this instance with the global observer so api-base can access it
         // Store a reference to this instance with a cryptographically secure unique ID to prevent memory leaks
         // Use crypto.getRandomValues for better uniqueness and security than Math.random()
         this.instance_id = `client_store_${Date.now()}_${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
-        // Register this instance with the global observer so api-base can access it
         globalObserver.setState({ 'client.store': this, 'client.store.id': this.instance_id });
 
         // Set up visibility change listener to regenerate WebSocket when tab becomes visible
@@ -171,7 +129,7 @@ export default class ClientStore {
 
     get active_accounts() {
         return this.accounts instanceof Object
-            ? Object.values(this.accounts).filter(account => account.is_disabled)
+            ? Object.values(this.accounts).filter(account => !account.is_disabled)
             : [];
     }
 
@@ -199,7 +157,7 @@ export default class ClientStore {
     }
 
     get is_eu_or_multipliers_only() {
-        // Always return false EU restrictions now handled by backend
+        // Always return false - EU restrictions now handled by backend
         return false;
     }
 
@@ -236,46 +194,17 @@ export default class ClientStore {
 
     setLoginId = (loginid: string) => {
         this.loginid = loginid;
-        if (loginid && isMarketingLoginId(loginid)) {
-            this.applyMarketingBalanceIfApplicable(loginid);
-        }
     };
 
     setAccountList = (account_list?: TAuthData['account_list']) => {
         this.accounts = {};
         account_list?.forEach(account => {
-            const upperId = String(account.loginid || '').trim().toUpperCase();
-            if (isMarketingLoginId(upperId)) {
-                const cfg = getRotMarketingConfig(upperId);
-                if (cfg && cfg.enabled) {
-                    const fixedNum = Number(Number(cfg.balance || 0).toFixed(2));
-                    this.accounts[account.loginid] = { ...account, balance: fixedNum };
-                    return;
-                }
-            }
             this.accounts[account.loginid] = account;
         });
-        if (account_list) {
-            this.account_list = account_list.map(acc => {
-                const upperId = String(acc?.loginid || '').trim().toUpperCase();
-                if (isMarketingLoginId(upperId)) {
-                    const cfg = getRotMarketingConfig(upperId);
-                    if (cfg && cfg.enabled) {
-                        return { ...acc, balance: Number(Number(cfg.balance || 0).toFixed(2)) };
-                    }
-                }
-                return acc;
-            });
-        }
-        if (this.loginid && isMarketingLoginId(this.loginid)) {
-            this.applyMarketingBalanceIfApplicable(this.loginid);
-        }
+        if (account_list) this.account_list = account_list;
     };
 
     setBalance = (balance: string) => {
-        if (this.applyMarketingBalanceIfApplicable(this.loginid, balance)) {
-            return;
-        }
         this.balance = balance;
     };
 
@@ -312,6 +241,7 @@ export default class ClientStore {
      * Request logout via WebSocket (legacy method for backward compatibility)
      * @returns Promise with logout response
      */
+
     logout = async () => {
         if (localStorage.getItem('active_loginid')) {
             // Clear DerivAPI singleton instance and close WebSocket
@@ -369,7 +299,7 @@ export default class ClientStore {
                 });
             }
 
-            // after logging out the user goes back to the Log in / Sign up Use token screen (not left inside the app)
+            // after logging out the user goes back to the Log in / Sign up / Use token screen (not left inside the app)
             window.location.replace('/');
         }
     };
@@ -452,6 +382,7 @@ export default class ClientStore {
                 DerivWSAccountsService.clearCache();
 
                 this.account_list = [];
+
                 this.accounts = {};
                 this.setIsLoggedIn(false);
 
@@ -463,7 +394,7 @@ export default class ClientStore {
                 localStorage.removeItem('accountsList');
                 localStorage.removeItem('authToken');
                 localStorage.removeItem('clientAccounts');
-                localStorage.removeItem('account_type');
+                localStorage.removeItem('account_type'); // Clear account type on logout
                 removeCookies('client_information');
 
                 setIsAuthorized(false);
@@ -477,12 +408,13 @@ export default class ClientStore {
                 window.LiveChatWidget?.call('hide');
 
                 // Force create a new connection with the current active login ID
+                // Wrap the potentially failing init call in a try-catch
                 try {
-                    await api_base.init(true);
+                    await api_base.init(true); // ✅ Await the async call
                 } catch (initError) {
                     ErrorLogger.error('ClientStore', 'WebSocket initialization failed', initError);
                     this.setIsAccountRegenerating(false);
-                    throw initError;
+                    throw initError; // Re-throw to be caught by outer catch if needed
                 }
 
                 // Update the tracked WebSocket login ID
@@ -491,6 +423,8 @@ export default class ClientStore {
         } catch (error) {
             ErrorLogger.error('ClientStore', 'WebSocket regeneration failed', error);
             this.setIsAccountRegenerating(false);
+            // Consider showing user-facing error notification here
+            // or dispatching an event that UI components can listen to
         } finally {
             this.is_regenerating = false;
         }
@@ -511,6 +445,8 @@ export default class ClientStore {
         observer.unregister('api.authorize', this.onAuthorizeEvent);
         this.removeVisibilityListener();
 
+        // Properly clean up the global observer reference
+        // Only clear if this instance is the one referenced by checking the instance ID
         const storedId = globalObserver.getState('client.store.id');
         if (storedId === this.instance_id) {
             globalObserver.setState({ 'client.store': null, 'client.store.id': null });
