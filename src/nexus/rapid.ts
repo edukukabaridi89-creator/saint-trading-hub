@@ -177,8 +177,17 @@ const onTick = (sym: string) => {
 /** Mounted once at app level, so a running rapid session keeps going on any tab. */
 export const useRapidEngine = () => {
     useEffect(() => {
-        hub.watch([sx.symbol]);
-        return hub.onTick(onTick);
+        try {
+            if (hub && typeof hub.watch === 'function') {
+                hub.watch(sx.symbol ? [sx.symbol] : []);
+            }
+        } catch {
+            // ignore if hub isn't ready yet
+        }
+        if (hub && typeof hub.onTick === 'function') {
+            return hub.onTick(onTick);
+        }
+        return undefined;
     }, []);
 };
 
