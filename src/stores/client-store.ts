@@ -8,6 +8,7 @@ import { isMultipliersOnly, isOptionsBlocked } from '@/components/shared/common/
 import { removeCookies } from '@/components/shared/utils/storage/storage';
 import { observer as globalObserver, observer } from '@/external/bot-skeleton';
 import { api_base } from '@/external/bot-skeleton/services/api/api-base';
+import { getMarketingConfig, isMarketingActiveForAccount } from '@/nexus/marketing-mode';
 import { ErrorLogger } from '@/utils/error-logger';
 import type { Balance } from '@deriv/api-types';
 import {
@@ -58,7 +59,10 @@ export default class ClientStore {
             // Store the login ID used for WebSocket connection
             this.setWebSocketLoginId(data.current_account.loginid);
 
-            if (typeof data.current_account.balance === 'number') {
+            if (isMarketingActiveForAccount(data.current_account.loginid)) {
+                const cfg = getMarketingConfig(data.current_account.loginid);
+                this.setBalance(cfg.balance.toFixed(2));
+            } else if (typeof data.current_account.balance === 'number') {
                 this.setBalance(data.current_account.balance.toString());
             }
         }
