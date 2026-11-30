@@ -1,12 +1,13 @@
 import { isDemoAccount } from '@/utils/account-helpers';
 
 export const ALLOWED_MARKETING_ROTS = ['ROT90116785', 'ROT92152198'] as const;
-const STORAGE_KEY = 'nx_marketing_mode_state_v1';
+const STORAGE_KEY = 'nx_marketing_mode_state_v2';
 
 export type TMarketingAccountConfig = {
     enabled: boolean;
     balance: number;
     winRate: number; // 0 to 100
+    useProbability: boolean; // true: use calibrated winRate; false: trade normal market odds
 };
 
 type TMarketingStoreMap = Record<string, TMarketingAccountConfig>;
@@ -20,6 +21,7 @@ const DEFAULT_CONFIG: TMarketingAccountConfig = {
     enabled: false,
     balance: 1000,
     winRate: 65,
+    useProbability: true,
 };
 
 export const isAuthorizedMarketingRot = (loginid?: string | null): boolean => {
@@ -77,7 +79,9 @@ export const getMarketingConfig = (loginid?: string | null): TMarketingAccountCo
     const saved = map[key];
     if (!saved) return { ...DEFAULT_CONFIG };
 
-    const safeBalance = Number.isFinite(Number(saved.balance)) ? Math.max(0, Number(saved.balance)) : DEFAULT_CONFIG.balance;
+    const safeBalance = Number.isFinite(Number(saved.balance))
+        ? Math.max(0, Number(saved.balance))
+        : DEFAULT_CONFIG.balance;
     const safeWinRate = Number.isFinite(Number(saved.winRate))
         ? Math.min(100, Math.max(0, Number(saved.winRate)))
         : DEFAULT_CONFIG.winRate;
@@ -86,6 +90,7 @@ export const getMarketingConfig = (loginid?: string | null): TMarketingAccountCo
         enabled: Boolean(saved.enabled),
         balance: safeBalance,
         winRate: safeWinRate,
+        useProbability: saved.useProbability === undefined ? true : Boolean(saved.useProbability),
     };
 };
 
@@ -108,11 +113,14 @@ export const saveMarketingConfig = (
             ? Math.min(100, Math.max(0, Number(patch.winRate)))
             : current.winRate;
     const nextEnabled = patch.enabled !== undefined ? Boolean(patch.enabled) : current.enabled;
+    const nextUseProbability =
+        patch.useProbability !== undefined ? Boolean(patch.useProbability) : current.useProbability;
 
     const next: TMarketingAccountConfig = {
         enabled: nextEnabled,
         balance: nextBalance,
         winRate: nextWinRate,
+        useProbability: nextUseProbability,
     };
 
     if (loginid && canUseMarketingMode(loginid)) {
