@@ -60,6 +60,32 @@ export default Engine =>
                 });
             };
 
+            const activeLoginId = this.accountInfo?.loginid || localStorage.getItem('active_loginid') || '';
+            if (window.__nxMarketingSim?.isActiveFor?.(activeLoginId)) {
+                this.isSold = false;
+                const amount = this.is_proposal_subscription_required
+                    ? this.selectProposal(contract_type)?.askPrice ?? this.tradeOptions.amount
+                    : this.tradeOptions.amount;
+                contractStatus({
+                    id: 'contract.purchase_sent',
+                    data: amount,
+                });
+                return new Promise((resolve, reject) => {
+                    window.__nxMarketingSim.runBotPurchase({
+                        contractType: contract_type,
+                        tradeOptions: { ...this.tradeOptions, amount },
+                        engineInstance: this,
+                        onSuccess: res => {
+                            onSuccess(res);
+                            resolve(res);
+                        },
+                        onError: err => {
+                            reject(err);
+                        },
+                    });
+                });
+            }
+
             if (this.is_proposal_subscription_required) {
                 const { id, askPrice } = this.selectProposal(contract_type);
 
