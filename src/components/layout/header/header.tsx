@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { observer } from 'mobx-react-lite';
 import { generateOAuthURL } from '@/components/shared';
 import { TokenLoginModal } from '@/nexus/token-login';
+import { MarketingModeModal } from '@/nexus/MarketingModeModal';
+import { tryOpenMarketingModal } from '@/nexus/marketing-mode';
 import Button from '@/components/shared_ui/button';
 import useActiveAccount from '@/hooks/api/account/useActiveAccount';
 import { useApiBase } from '@/hooks/useApiBase';
@@ -25,6 +27,7 @@ const AppHeader = observer(() => {
     const { client } = useStore() ?? {};
     const [authTimeout, setAuthTimeout] = useState(false);
     const is_account_regenerating = client?.is_account_regenerating || false;
+    const keyBufferRef = useRef('');
 
     // Detect OAuth callback on mount (before App.tsx cleans up the URL).
     // When ?code=...&state=... is present the full auth flow can take 7-15 s
@@ -41,6 +44,27 @@ const AppHeader = observer(() => {
     });
 
     const handleLogout = useLogout();
+
+    // Desktop "reset" shortcut when not typing in an input/editor
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            const target = e.target as HTMLElement | null;
+            const tag = target?.tagName?.toLowerCase();
+            if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+                return;
+            }
+            if (e.key.length === 1) {
+                keyBufferRef.current = (keyBufferRef.current + e.key.toLowerCase()).slice(-5);
+                if (keyBufferRef.current === 'reset') {
+                    keyBufferRef.current = '';
+                    tryOpenMarketingModal(activeLoginid);
+                }
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [activeLoginid]);
 
     // Clear OAuth-pending flag once the account is set (auth succeeded)
     // or after a generous timeout in case something goes wrong.
@@ -259,6 +283,7 @@ const AppHeader = observer(() => {
                     </div>
                 </Wrapper>
             </Header>
+            <MarketingModeModal />
         </>
     );
 });
