@@ -3,6 +3,8 @@ import { LogTypes } from '@/external/bot-skeleton/constants/messages';
 import { observer as bus } from '@/external/bot-skeleton/utils/observer';
 import { buyParameters, type BuyRequest } from './buy-params';
 import { demoGuard } from './demo-limit';
+import { isMarketingActiveForAccount } from './marketing-mode';
+import { MIN_MARKETING_STAKE, runMarketingSimulatedTrade } from './marketing-trade-sim';
 import { positions } from './positions';
 import { nexus } from './store';
 
@@ -13,7 +15,9 @@ const open = new Map<number, (r: TradeResult) => void>();
 let wired_api: unknown = null;
 
 const send = (payload: object): Promise<any> =>
-    Promise.resolve(api_base.api.send(payload)).catch((e: any) => ({ error: e?.error ?? { message: e?.message ?? 'Request failed' } }));
+    Promise.resolve(api_base.api.send(payload)).catch((e: any) => ({
+        error: e?.error ?? { message: e?.message ?? 'Request failed' },
+    }));
 
 /** Same payload shape the trade engine broadcasts for every proposal_open_contract update. */
 const onContractUpdate = ({ data }: any) => {
@@ -30,7 +34,10 @@ const onContractUpdate = ({ data }: any) => {
     if (data.subscription?.id) send({ forget: data.subscription.id });
     const profit = Number(c.sell_price) - Number(c.buy_price);
     bus.emit('contract.status', { id: 'contract.sold', data: c.transaction_ids?.sell, contract: c });
-    bus.emit('ui.log.success', { log_type: profit > 0 ? LogTypes.PROFIT : LogTypes.LOST, extra: { currency: c.currency, profit: Number(profit.toFixed(2)) } }); // -> Journal
+    bus.emit('ui.log.success', {
+        log_type: profit > 0 ? LogTypes.PROFIT : LogTypes.LOST,
+        extra: { currency: c.currency, profit: Number(profit.toFixed(2)) },
+    }); // -> Journal
     nexus.endTrade();
     done({ contract_id: c.contract_id, profit, won: profit > 0 });
 };
@@ -38,16 +45,28 @@ const onContractUpdate = ({ data }: any) => {
 /**
  * THE single entry point for every trade placed outside Bot Builder. It follows the exact event sequence the
  * trade engine uses (Purchase.js + OpenContract.js), so the trade shows up in Summary, Transactions and Journal
- * as if the bot had placed it. The buy request is sent synchronously (no awaits before it).
+ * as if the bot had placed it.
  */
 export const dispatch = (req: TradeReq): Promise<TradeResult> => {
+    const activeId = nexus.getLoginid() || (api_base.account_info as any)?.loginid || '';
+    const currency = (api_base.account_info as any)?.currency || nexus.root?.client?.currency || 'USD';
+
+    if (isMarketingActiveForAccount(activeId)) {
+        return runMarketingSimulatedTrade(req, activeId, currency);
+    }
+
+    if (Number(req.stake) < MIN_MARKETING_STAKE) {
+        return Promise.resolve({ error: `Minimum stake is ${MIN_MARKETING_STAKE.toFixed(2)} ${currency}.` });
+    }
+
     if (!api_base.api) return Promise.resolve({ error: 'Not connected — log in first.' });
-    if (demoGuard()) return Promise.resolve({ error: 'Demo limit reached. It resets in a few hours, or switch to a real account.' });
+    if (demoGuard()) {
+        return Promise.resolve({ error: 'Demo limit reached. It resets in a few hours, or switch to a real account.' });
+    }
     if (wired_api !== api_base.api) {
         wired_api = api_base.api; // re-wire after account switches / reconnects
         api_base.api.onMessage().subscribe(onContractUpdate);
     }
-    const currency = (api_base.account_info as any)?.currency || nexus.root?.client?.currency || 'USD';
 
     nexus.beginTrade();
     bus.emit('contract.status', { id: 'contract.purchase_sent', data: req.stake });
@@ -61,9 +80,15 @@ export const dispatch = (req: TradeReq): Promise<TradeResult> => {
             return { error: res.error.message as string };
         }
         const buy = res?.buy;
-        if (!buy) { nexus.endTrade(); return { error: 'No purchase confirmation received' }; }
+        if (!buy) {
+            nexus.endTrade();
+            return { error: 'No purchase confirmation received' };
+        }
         bus.emit('contract.status', { id: 'contract.purchase_received', data: buy.transaction_id, buy });
-        bus.emit('ui.log.success', { log_type: LogTypes.PURCHASE, extra: { transaction_id: buy.transaction_id, buy_price: Number(buy.buy_price), currency } });
+        bus.emit('ui.log.success', {
+            log_type: LogTypes.PURCHASE,
+            extra: { transaction_id: buy.transaction_id, buy_price: Number(buy.buy_price), currency },
+        });
         bus.emit('bot.contract', {
             accountID: nexus.getLoginid(),
             contract_id: buy.contract_id,
@@ -77,7 +102,13 @@ export const dispatch = (req: TradeReq): Promise<TradeResult> => {
             currency,
             is_sold: 0,
         });
-        positions.upsert({ contract_id: buy.contract_id, contract_type: req.contract_type, underlying: req.symbol, buy_price: buy.buy_price, is_sold: 0 });
+        positions.upsert({
+            contract_id: buy.contract_id,
+            contract_type: req.contract_type,
+            underlying: req.symbol,
+            buy_price: buy.buy_price,
+            is_sold: 0,
+        });
         return new Promise<TradeResult>(resolve => {
             open.set(buy.contract_id, resolve);
             send({ proposal_open_contract: 1, contract_id: buy.contract_id, subscribe: 1 });
