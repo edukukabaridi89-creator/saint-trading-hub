@@ -8,6 +8,7 @@ import { api_base } from '@/external/bot-skeleton';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useLogout } from '@/hooks/useLogout';
 import { useStore } from '@/hooks/useStore';
+import { getMarketingConfig, isMarketingActiveForAccount } from '@/nexus/marketing-mode';
 import { TSocketResponseData } from '@/types/api-types';
 import { clearInvalidTokenParams } from '@/utils/url-utils';
 import { useTranslations } from '@deriv-com/translations';
@@ -46,6 +47,11 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
             client?.setLoginId(activeLoginid);
             client?.setAccountList(accountList);
             client?.setIsLoggedIn(true);
+
+            if (activeLoginid && isMarketingActiveForAccount(activeLoginid)) {
+                const cfg = getMarketingConfig(activeLoginid);
+                client?.setBalance(cfg.balance.toFixed(2));
+            }
         } else if (client && !isAuthorized) {
             // Ensure client shows as not logged in until authorization is complete
             client?.setIsLoggedIn(false);
@@ -137,7 +143,13 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
             if (msg_type === 'balance' && data && !error) {
                 const balance = data.balance;
                 if (balance && typeof balance.balance === 'number') {
-                    client.setBalance(balance.balance.toString());
+                    const targetLoginId = balance.loginid || activeLoginid || client?.loginid;
+                    if (isMarketingActiveForAccount(targetLoginId)) {
+                        const cfg = getMarketingConfig(targetLoginId);
+                        client.setBalance(cfg.balance.toFixed(2));
+                    } else {
+                        client.setBalance(balance.balance.toString());
+                    }
 
                     if (balance.currency) {
                         client.setCurrency(balance.currency);
@@ -147,7 +159,7 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
         },
         // Fixed memory leak: removed handleLogout from deps as it's not used in function body
         // Only client is actually referenced (line 129), preventing unnecessary re-subscriptions
-        [client]
+        [client, activeLoginid]
     );
 
     useEffect(() => {
