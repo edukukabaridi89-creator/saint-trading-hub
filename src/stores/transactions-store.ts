@@ -2,6 +2,7 @@
 import { action, computed, makeObservable, observable, reaction } from 'mobx';
 import { formatDate, isEnded } from '@/components/shared';
 import { LogTypes } from '@/external/bot-skeleton';
+import { isSimulatedMarketingContractId } from '@/nexus/marketing-trade-sim';
 import { ProposalOpenContract } from '@deriv/api-types';
 import { TPortfolioPosition, TStores } from '@deriv/stores/types';
 import { TContractInfo } from '../components/summary/summary-card.types';
@@ -218,6 +219,7 @@ export default class TransactionsStore {
                 typeof trx === 'string' ||
                 trx?.is_completed ||
                 !trx?.contract_id ||
+                isSimulatedMarketingContractId(trx?.contract_id) ||
                 this.recovered_transactions.includes(trx?.contract_id)
             )
                 return;
@@ -261,6 +263,7 @@ export default class TransactionsStore {
     }
 
     async recoverPendingContractsById(contract_id: number, contract: ProposalOpenContract | null = null) {
+        if (isSimulatedMarketingContractId(contract_id)) return;
         // TODO: need to fix as the portfolio is not available now
         // const positions = this.core.portfolio.positions;
         const positions: unknown[] = [];
