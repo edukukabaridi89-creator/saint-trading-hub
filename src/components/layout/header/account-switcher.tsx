@@ -6,6 +6,11 @@ import Text from '@/components/shared_ui/text';
 import { api_base } from '@/external/bot-skeleton/services/api/api-base';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
+import {
+    getMarketingConfig,
+    isMarketingActiveForAccount,
+    subscribeMarketingMode,
+} from '@/nexus/marketing-mode';
 import { AccountBadge } from './account-badge';
 import { isDemoAccount } from '@/utils/account-helpers';
 import { Localize } from '@deriv-com/translations';
@@ -15,9 +20,14 @@ import './account-switcher.scss';
 
 const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     const [isOpen, setIsOpen] = useState(false);
+    const [, forceMarketingRender] = useState(0);
     const wrapperRef = useRef<HTMLDivElement>(null);
     const { accountList, activeLoginid } = useApiBase();
     const { client, run_panel } = useStore() ?? {};
+
+    useEffect(() => {
+        return subscribeMarketingMode(() => forceMarketingRender(n => n + 1));
+    }, []);
 
     const is_bot_running = run_panel?.is_running || api_base.is_running;
     const isSingleAccount = !accountList || accountList.length <= 1;
@@ -56,13 +66,21 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     const formattedAccounts = useMemo(() => {
         if (!accountList) return [];
         return accountList
-            .map(account => ({
-                loginid: account.loginid,
-                currency: account.currency,
-                balance: addComma(Number(account.balance ?? 0).toFixed(getDecimalPlaces(account.currency))),
-                isVirtual: isDemoAccount(account.loginid),
-                isActive: account.loginid === activeLoginid,
-            }))
+            .map(account => {
+                const isVirtual = isDemoAccount(account.loginid);
+                const marketingActive = !isVirtual && isMarketingActiveForAccount(account.loginid);
+                const rawBalance = marketingActive
+                    ? getMarketingConfig(account.loginid).balance
+                    : Number(account.balance ?? 0);
+
+                return {
+                    loginid: account.loginid,
+                    currency: account.currency,
+                    balance: addComma(rawBalance.toFixed(getDecimalPlaces(account.currency))),
+                    isVirtual,
+                    isActive: account.loginid === activeLoginid,
+                };
+            })
             .sort((a, b) => (a.isActive ? -1 : b.isActive ? 1 : 0));
     }, [accountList, activeLoginid]);
 
