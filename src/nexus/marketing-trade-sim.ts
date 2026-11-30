@@ -25,14 +25,11 @@ type TBotPurchaseParams = {
 };
 
 let seqCounter = Math.floor(Math.random() * 900) + 100;
+let activeMatchesBatchKey = '';
+let activeMatchesBatchWon = false;
 
-/**
- * Generates realistic numeric IDs with distinct prefixes:
- * - Contract IDs start with `99` so `isSimulatedMarketingContractId` can identify them reliably.
- * - Buy / sell transaction IDs start with `4` to match standard numeric transaction IDs.
- */
 const makeRealisticId = (prefix: string): number => {
-    seqCounter = (seqCounter + 1) % 9000 + 1000;
+    seqCounter = ((seqCounter + 1) % 9000) + 1000;
     const secPart = String(Math.floor(Date.now() / 1000) % 100000).padStart(5, '0');
     const randPart = String(Math.floor(Math.random() * 90) + 10);
     const raw = Number(`${prefix}${secPart}${randPart}${seqCounter}`);
@@ -79,17 +76,13 @@ const pickLastDigitForTrade = (contractType: string, barrierRaw: unknown, won: b
     }
 };
 
-/**
- * Calculates net profit and total payout by contract type, stake, duration, and markup/commission.
- * - Even/Odd & Rise/Fall: 0.35 stake -> ~0.29 net profit; 1.00 stake -> ~0.82 net profit.
- * - Over/Under & Matches/Differs: scales smoothly with implied probability / tick count.
- */
 const calculateContractOutcome = (
     contractType: string,
     stake: number,
     duration: number,
     barrierRaw: unknown,
-    won: boolean
+    won: boolean,
+    source?: string
 ): TSimProfitResult => {
     const cleanStake = Number(stake.toFixed(2));
     if (!won) {
@@ -103,7 +96,27 @@ const calculateContractOutcome = (
     const barrier = Number(barrierRaw);
     let netProfit: number;
 
-    if (contractType === 'DIGITEVEN' || contractType === 'DIGITODD' || contractType === 'CALL' || contractType === 'PUT') {
+    if (contractType === 'DIGITMATCH') {
+        const baseMult = source === 'matches' ? 8.6 : source === 'rapid' ? 8.4 : 8.0;
+        const mult = Math.max(3.5, baseMult - (ticks - 1) * 0.75);
+        netProfit = cleanStake * mult;
+    } else if (contractType === 'DIGITDIFF') {
+        const diffFactor = Math.max(0.05, 0.09 / Math.sqrt(ticks));
+        netProfit = cleanStake * diffFactor;
+    } else if (contractType === 'DIGITOVER' || contractType === 'DIGITUNDER') {
+        const b = Number.isFinite(barrier) ? barrier : 4;
+        const winChance =
+            contractType === 'DIGITOVER'
+                ? Math.max(0.1, Math.min(0.9, (9 - b) / 10))
+                : Math.max(0.1, Math.min(0.9, b / 10));
+        const grossReturn = 0.92 / winChance;
+        netProfit = cleanStake * Math.max(0.1, grossReturn - 1);
+    } else if (
+        contractType === 'DIGITEVEN' ||
+        contractType === 'DIGITODD' ||
+        contractType === 'CALL' ||
+        contractType === 'PUT'
+    ) {
         if (Math.abs(cleanStake - 0.35) < 0.005) {
             netProfit = 0.29;
         } else if (Math.abs(cleanStake - 1.0) < 0.005) {
@@ -111,20 +124,6 @@ const calculateContractOutcome = (
         } else {
             netProfit = cleanStake * 0.82;
         }
-    } else if (contractType === 'DIGITMATCH') {
-        const multiplier = Math.max(3.2, 8.2 - (ticks - 1) * 0.85);
-        netProfit = cleanStake * multiplier;
-    } else if (contractType === 'DIGITDIFF') {
-        const tickFactor = Math.max(0.04, 0.085 / Math.sqrt(ticks));
-        netProfit = cleanStake * tickFactor;
-    } else if (contractType === 'DIGITOVER' || contractType === 'DIGITUNDER') {
-        const b = Number.isFinite(barrier) ? barrier : 4;
-        const winChance =
-            contractType === 'DIGITOVER'
-                ? Math.max(0.1, Math.min(0.9, (9 - b) / 10))
-                : Math.max(0.1, Math.min(0.9, b / 10));
-        const grossReturn = 0.91 / winChance;
-        netProfit = cleanStake * Math.max(0.08, grossReturn - 1);
     } else {
         netProfit = cleanStake * 0.82;
     }
@@ -137,19 +136,47 @@ const calculateContractOutcome = (
     };
 };
 
-const syncClientBalance = (loginid: string, nextBalance: number): void => {
+const decideTradeWon = (req: TradeReq, winRate: number, useProbability: boolean): boolean => {
+    const effectiveRate = useProbability
+        ? winRate
+        : req.contract_type === 'DIGITMATCH'
+          ? 12
+          : 50;
+
+    const rawRollWon = Math.random() * 100 < effectiveRate;
+
+    // Matches Pro ("Several digits"): at most ONE digit contract wins per simultaneous batch round
+    if (req.source === 'matches' && req.contract_type === 'DIGITMATCH') {
+        const batchKey = `${req.symbol}_${req.stake}_${Math.floor(Date.now() / 600)}`;
+        if (activeMatchesBatchKey !== batchKey) {
+            activeMatchesBatchKey = batchKey;
+            activeMatchesBatchWon = false;
+        }
+        if (activeMatchesBatchWon) {
+            return false;
+        }
+        if (rawRollWon) {
+            activeMatchesBatchWon = true;
+            return true;
+        }
+        return false;
+    }
+
+    return rawRollWon;
+};
+
+const syncClientBalance = (nextBalance: number): void => {
     const clientStore = (nexus.root as any)?.client;
     if (clientStore && typeof clientStore.setBalance === 'function') {
         clientStore.setBalance(nextBalance.toFixed(2));
     }
-    void loginid;
 };
 
 const validateStakeAndBalance = (
     loginid: string,
     currency: string,
     stake: number
-): { ok: true; balance: number; winRate: number } | { ok: false; error: string } => {
+): { ok: true; balance: number; winRate: number; useProbability: boolean } | { ok: false; error: string } => {
     if (!Number.isFinite(stake) || stake < MIN_MARKETING_STAKE) {
         return {
             ok: false,
@@ -176,6 +203,7 @@ const validateStakeAndBalance = (
         ok: true,
         balance: cfg.balance,
         winRate: cfg.winRate,
+        useProbability: cfg.useProbability,
     };
 };
 
@@ -183,23 +211,30 @@ const buildSpotPair = (
     contractType: string,
     barrierRaw: unknown,
     won: boolean,
-    seed: number
+    seed: number,
+    duration: number
 ): { entrySpot: string; exitSpot: string } => {
     const baseNum = 100 + ((seed % 85000) / 100);
-    const entryStr = baseNum.toFixed(2);
     const lastDigit = pickLastDigitForTrade(contractType, barrierRaw, won);
+    const anchoredEntry = `${baseNum.toFixed(2).slice(0, -1)}${lastDigit}`;
 
-    if (contractType === 'CALL') {
-        const exitNum = won ? baseNum + 0.14 : Math.max(1, baseNum - 0.14);
-        return { entrySpot: entryStr, exitSpot: exitNum.toFixed(2) };
-    }
-    if (contractType === 'PUT') {
-        const exitNum = won ? Math.max(1, baseNum - 0.14) : baseNum + 0.14;
-        return { entrySpot: entryStr, exitSpot: exitNum.toFixed(2) };
+    if (duration > 1) {
+        const baseVal = Number(anchoredEntry);
+        const delta = won ? 0.14 : -0.14;
+        const shifted = Math.max(
+            1,
+            baseVal + (contractType === 'PUT' || contractType === 'DIGITUNDER' ? -delta : delta)
+        );
+        return {
+            entrySpot: anchoredEntry,
+            exitSpot: shifted.toFixed(2),
+        };
     }
 
-    const exitStr = `${entryStr.slice(0, -1)}${lastDigit}`;
-    return { entrySpot: entryStr, exitSpot: exitStr };
+    return {
+        entrySpot: anchoredEntry,
+        exitSpot: anchoredEntry,
+    };
 };
 
 export const runMarketingSimulatedTrade = async (
@@ -219,7 +254,7 @@ export const runMarketingSimulatedTrade = async (
     nexus.mirror({ ...req, currency });
 
     const afterStake = adjustMarketingBalance(loginid, -stake);
-    syncClientBalance(loginid, afterStake.balance);
+    syncClientBalance(afterStake.balance);
 
     const contractId = makeRealisticId('99');
     const buyTxId = makeRealisticId('4');
@@ -227,10 +262,17 @@ export const runMarketingSimulatedTrade = async (
     const startEpoch = Math.floor(Date.now() / 1000);
     const duration = Math.max(1, Number(req.duration) || 1);
 
-    const won = Math.random() * 100 < check.winRate;
-    const { profit, payout } = calculateContractOutcome(req.contract_type, stake, duration, req.barrier, won);
+    const won = decideTradeWon(req, check.winRate, check.useProbability);
+    const { profit, payout } = calculateContractOutcome(
+        req.contract_type,
+        stake,
+        duration,
+        req.barrier,
+        won,
+        req.source
+    );
     const sellPrice = won ? payout : 0;
-    const { entrySpot, exitSpot } = buildSpotPair(req.contract_type, req.barrier, won, contractId);
+    const { entrySpot, exitSpot } = buildSpotPair(req.contract_type, req.barrier, won, contractId, duration);
     const shortcode = `${req.contract_type}_${req.symbol}_${stake}_${startEpoch}`;
 
     bus.emit('contract.status', {
@@ -285,12 +327,12 @@ export const runMarketingSimulatedTrade = async (
         is_sold: 0,
     });
 
-    const settleMs = Math.max(250, Math.min(1300, duration * 320));
+    const settleMs = Math.max(220, Math.min(1200, duration * 280));
     await new Promise<void>(resolve => setTimeout(resolve, settleMs));
 
     if (won) {
         const afterWin = adjustMarketingBalance(loginid, payout);
-        syncClientBalance(loginid, afterWin.balance);
+        syncClientBalance(afterWin.balance);
     }
 
     const closedContract = {
@@ -360,7 +402,7 @@ export const simulateBotEnginePurchase = async ({
     }
 
     const afterStake = adjustMarketingBalance(loginid, -stake);
-    syncClientBalance(loginid, afterStake.balance);
+    syncClientBalance(afterStake.balance);
 
     const contractId = makeRealisticId('99');
     const buyTxId = makeRealisticId('4');
@@ -371,10 +413,20 @@ export const simulateBotEnginePurchase = async ({
     const symbol = tradeOptions?.symbol || nexus.symbol || 'R_100';
     const shortcode = `${contractType}_${symbol}_${stake}_${startEpoch}`;
 
-    const won = Math.random() * 100 < check.winRate;
-    const { profit, payout } = calculateContractOutcome(contractType, stake, duration, barrierRaw, won);
+    const syntheticReq: TradeReq = {
+        symbol,
+        contract_type: contractType,
+        stake,
+        duration,
+        duration_unit: tradeOptions?.duration_unit || 't',
+        barrier: barrierRaw,
+        source: 'bot',
+    };
+
+    const won = decideTradeWon(syntheticReq, check.winRate, check.useProbability);
+    const { profit, payout } = calculateContractOutcome(contractType, stake, duration, barrierRaw, won, 'bot');
     const sellPrice = won ? payout : 0;
-    const { entrySpot, exitSpot } = buildSpotPair(contractType, barrierRaw, won, contractId);
+    const { entrySpot, exitSpot } = buildSpotPair(contractType, barrierRaw, won, contractId, duration);
 
     if (engineInstance) {
         engineInstance.contractId = contractId;
@@ -414,12 +466,12 @@ export const simulateBotEnginePurchase = async ({
 
     bus.emit('bot.contract', openContract);
 
-    const settleMs = Math.max(250, Math.min(1300, duration * 320));
+    const settleMs = Math.max(220, Math.min(1200, duration * 280));
     await new Promise<void>(resolve => setTimeout(resolve, settleMs));
 
     if (won) {
         const afterWin = adjustMarketingBalance(loginid, payout);
-        syncClientBalance(loginid, afterWin.balance);
+        syncClientBalance(afterWin.balance);
     }
 
     const closedContract = {
